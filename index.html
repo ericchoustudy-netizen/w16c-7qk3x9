@@ -85,7 +85,17 @@ ul.pts li::before{content:"";position:absolute;left:-.85em;top:.55em;width:.32em
 .fig{position:relative;display:inline-block;border:1px solid var(--rule);background:#fff;cursor:zoom-in}
 .fig img{display:block;width:100%;height:100%}
 .box{position:absolute;border:2.4px solid var(--red);opacity:0;transform:scale(1.25);transition:opacity .35s ease, transform .35s cubic-bezier(.2,.9,.3,1.4)}
-.box.on{opacity:1;transform:none}
+.box.on{opacity:1;transform:none;pointer-events:auto;cursor:help}
+.box{pointer-events:none}
+.box.hot{border-width:3px;box-shadow:0 0 0 2px #fff}
+.figbox{display:flex;flex-direction:column;align-items:flex-end;flex:none}
+.fighint{height:18px;line-height:18px;font-size:13px;color:var(--muted);white-space:nowrap;margin-bottom:2px}
+.fighint i{display:inline-block;width:11px;height:8px;border:1.6px solid var(--red);margin-right:6px;vertical-align:0}
+.shade{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.hole{position:absolute;box-shadow:0 0 0 3000px rgba(15,21,37,.45);opacity:0;transition:opacity .2s}
+.fig.spot .hole{opacity:1}
+.lens{position:absolute;z-index:4;border:2.5px solid var(--red);background-color:#fff;background-repeat:no-repeat;box-shadow:0 8px 26px rgba(0,0,0,.4);pointer-events:none;opacity:0;transition:opacity .15s}
+.lens.show{opacity:1}
 .box.flash{animation:flash 1.1s ease 1}
 @keyframes flash{0%{box-shadow:0 0 0 0 rgba(224,0,0,.55)}100%{box-shadow:0 0 0 10px rgba(224,0,0,0)}}
 .figwrap{display:flex;gap:24px;height:100%}
@@ -151,7 +161,8 @@ function foot(sd, i){ return `<div class="foot"><span>${esc(sd.source||'')}</spa
 function figHTML(id, w, h){
   const b = BOX[id]; let boxes = '';
   if (b) b.groups.forEach((g,gi) => g.forEach(r => { boxes += `<div class="box" data-g="${gi}" style="left:${r[0]}%;top:${r[1]}%;width:${r[2]}%;height:${r[3]}%"></div>`; }));
-  return `<div class="fig" data-id="${id}" style="width:${w}px;height:${h}px"><img src="${IMG[id]}" alt="${id}">${boxes}</div>`;
+  const fig = `<div class="fig" data-id="${id}" style="width:${w}px;height:${h}px"><img src="${IMG[id]}" alt="${id}"><div class="shade"><div class="hole"></div></div>${boxes}<div class="lens"></div></div>`;
+  return b && b.groups.length ? `<div class="figbox"><div class="fighint"><i></i>滑過重點框看對應位置・點圖可放大</div>${fig}</div>` : fig;
 }
 function figSize(id, mw, mh){ const b = BOX[id]; const sc = Math.min(mw / b.w, mh / b.h); return [Math.round(b.w*sc), Math.round(b.h*sc)]; }
 
@@ -223,13 +234,13 @@ function build(sd, i){
       const imgs = sd.imgs;
       if (imgs.length === 2) {
         h = band(sd.title) + `<div class="body"><div class="figwrap bottom"><div style="display:flex;gap:12px;align-self:stretch">` +
-          imgs.map(id => { const [w,hh] = figSize(id, 434, 300); return figHTML(id, w, hh); }).join('') +
+          imgs.map(id => { const [w,hh] = figSize(id, 434, 280); return figHTML(id, w, hh); }).join('') +
           `</div><div class="pts-holder fitme" data-max="21" data-min="14">${ptsHTML(sd.points)}</div></div></div>` + foot(sd, i);
       } else if (sd.layout === 'side') {
-        const [w,hh] = figSize(imgs[0], 590, 418);
+        const [w,hh] = figSize(imgs[0], 590, 398);
         h = band(sd.title) + `<div class="body"><div class="figwrap" style="align-items:center">${figHTML(imgs[0], w, hh)}<div class="pts-holder fitme" data-max="22" data-min="14" style="height:100%;padding-top:4px">${ptsHTML(sd.points)}</div></div></div>` + foot(sd, i);
       } else {
-        const [w,hh] = figSize(imgs[0], 880, sd.maxh ? +sd.maxh : 320);
+        const [w,hh] = figSize(imgs[0], 880, (sd.maxh ? +sd.maxh : 320) - 20);
         h = band(sd.title) + `<div class="body"><div class="figwrap bottom">${figHTML(imgs[0], w, hh)}<div class="pts-holder fitme" data-max="21" data-min="14">${ptsHTML(sd.points)}</div></div></div>` + foot(sd, i);
       }
       break; }
@@ -270,7 +281,7 @@ slides.forEach(el => { el.style.visibility = 'visible'; layoutFit(el); el.style.
 function applySteps(){
   const gs = groupsOf(cur); const figs = slides[cur].querySelectorAll('.fig');
   figs.forEach(f => f.querySelectorAll('.box').forEach(b => b.classList.remove('on','flash')));
-  gs.forEach(([fi,g],k) => { if (k < step) figs[fi].querySelectorAll(`.box[data-g="${g}"]`).forEach(b => { b.classList.add('on'); if (k === step-1) { b.classList.add('flash'); } }); });
+  gs.forEach(([fi,g],k) => { if (k < step) figs[fi].querySelectorAll(`.box[data-g="${g}"]`).forEach(b => { b.classList.add('on'); if (k === step-1) { b.classList.add('flash'); } }); }); figs.forEach(boxLeave);
 }
 function countUp(el){
   el.querySelectorAll('.stat .v').forEach(v => {
@@ -314,12 +325,34 @@ stage.addEventListener('click', e => {
   const fig = e.target.closest('.fig');
   if (fig) { openZoom(fig); return; }
 });
+// hover a red box: spotlight it and show an enlarged lens of that spot
+function boxEnter(bx){
+  const fig = bx.closest('.fig'); if (!fig) return;
+  const id = fig.dataset.id, g = bx.dataset.g;
+  fig.querySelectorAll('.box').forEach(x => x.classList.toggle('hot', x.dataset.g === g && x.classList.contains('on')));
+  const W = fig.clientWidth, H = fig.clientHeight, x = bx.offsetLeft, y = bx.offsetTop, w = bx.offsetWidth, h = bx.offsetHeight;
+  const hole = fig.querySelector('.hole'); Object.assign(hole.style, {left:x+'px', top:y+'px', width:w+'px', height:h+'px'});
+  fig.classList.add('spot');
+  const k = Math.max(1.6, Math.min(3, 520 / w, 150 / h));
+  const lw = w*k, lh = h*k, lens = fig.querySelector('.lens');
+  const pad = 6*k;
+  Object.assign(lens.style, {width:(lw+2*pad)+'px', height:(lh+2*pad)+'px', backgroundImage:`url(${IMG[id]})`, backgroundSize:`${W*k}px ${H*k}px`, backgroundPosition:`${-(x*k)+pad}px ${-(y*k)+pad}px`});
+  const host = fig.closest('#stage') || fig.closest('#zoom'); const hr = host.getBoundingClientRect(), fr = fig.getBoundingClientRect();
+  const s = fr.width / W, fx = (fr.left - hr.left) / s, fy = (fr.top - hr.top) / s, HW = hr.width / s, HH = hr.height / s;
+  const LW = lw+2*pad, LH = lh+2*pad;
+  let lx = x + w/2 - LW/2; lx = Math.max(8 - fx, Math.min(HW - 8 - fx - LW, lx));
+  let ly = y - LH - 10; if (fy + ly < 78) ly = y + h + 10; if (fy + ly + LH > HH - 6) ly = Math.max(78 - fy, y - LH - 10);
+  lens.style.left = lx + 'px'; lens.style.top = ly + 'px'; lens.classList.add('show');
+}
+function boxLeave(fig){ if (!fig) return; fig.classList.remove('spot'); fig.querySelectorAll('.box.hot').forEach(x => x.classList.remove('hot')); const l = fig.querySelector('.lens'); if (l) l.classList.remove('show'); }
+document.addEventListener('mouseover', e => { const bx = e.target.closest && e.target.closest('.box.on'); if (bx) boxEnter(bx); });
+document.addEventListener('mouseout', e => { const bx = e.target.closest && e.target.closest('.box.on'); if (bx) boxLeave(bx.closest('.fig')); });
 // zoom
 const zoom = document.getElementById('zoom');
 function openZoom(fig){
   const id = fig.dataset.id, b = BOX[id]; const sc = Math.min(innerWidth*.94 / b.w, innerHeight*.92 / b.h);
   const c = fig.cloneNode(true); c.style.width = Math.round(b.w*sc) + 'px'; c.style.height = Math.round(b.h*sc) + 'px';
-  c.querySelectorAll('.box').forEach(x => { x.style.borderWidth = '3px'; });
+  c.querySelectorAll('.box').forEach(x => { x.style.borderWidth = '3px'; }); boxLeave(c);
   zoom.innerHTML = ''; zoom.appendChild(c); zoom.classList.add('show');
 }
 zoom.addEventListener('click', () => zoom.classList.remove('show'));
